@@ -1,3 +1,10 @@
+🎓 **Contexto acadêmico**  
+> Este projeto foi utilizado como atividade prática de estudos sobre Kubernetes,
+> observabilidade e gerenciamento de recursos em clusters, para fins educacionais
+> e cumprimento de horas complementares.
+
+
+
 🔍 Kubernetes Resource Usage Inspector
 
 Este script inspeciona o cluster Kubernetes e gera um relatório detalhado sobre a utilização de recursos por namespace, sugerindo possíveis melhorias com base no uso real versus os recursos solicitados (requests) e (limits).
