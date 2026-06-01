@@ -1,74 +1,237 @@
-🎓 **Contexto acadêmico**  
-> Este projeto foi utilizado como atividade prática de estudos sobre Kubernetes,
-> observabilidade e gerenciamento de recursos em clusters, para fins educacionais
-> e cumprimento de horas complementares.
+# 🔍 Kubernetes Resource Report
 
+> Projeto de estudos sobre Kubernetes e gerenciamento de recursos em clusters, com script Python que inspeciona pods e gera relatório de uso de CPU/memória com recomendações. Atividade acadêmica para cumprimento de horas complementares.
 
+---
 
-🔍 Kubernetes Resource Usage Inspector
+## 📋 Índice
 
-Este script inspeciona o cluster Kubernetes e gera um relatório detalhado sobre a utilização de recursos por namespace, sugerindo possíveis melhorias com base no uso real versus os recursos solicitados (requests) e (limits).
-📦 Funcionalidades
+- [Sobre o Projeto](#sobre-o-projeto)
+- [O que o script faz](#o-que-o-script-faz)
+- [Arquitetura](#arquitetura)
+- [Como Usar](#como-usar)
+- [Exemplo de Saída](#exemplo-de-saída)
+- [Conceitos Kubernetes](#conceitos-kubernetes)
+- [Boas Práticas de Recursos](#boas-práticas-de-recursos)
+- [Referências](#referências)
 
-    Coleta uso de CPU e memória por namespace.
+---
 
-    Compara requests e limits configurados com o uso real.
+## Sobre o Projeto
 
-    Gera recomendações de ajuste de recursos.
+Em clusters Kubernetes, é comum ter recursos **mal dimensionados** — pods pedindo muito mais CPU/memória do que usam (overprovisioning) ou sem limites definidos (risco de OOM kill). Este script analisa todos os pods do cluster e gera um relatório com sugestões de ajuste.
 
-    Ajuda a identificar:
+### Problemas que resolve
 
-        Overprovisioning (recursos pedidos muito acima do uso).
+| Problema | Impacto | O script detecta? |
+|----------|---------|-------------------|
+| Sem requests definidos | Scheduler não garante recursos | ✅ |
+| Sem limits definidos | Pod pode consumir tudo do node | ✅ |
+| Limits < Requests | Configuração inválida | ✅ |
+| Overprovisioning | Desperdício de recursos e custo | ✅ |
 
-        Underprovisioning (uso maior que os limites).
+---
 
-        Namespaces ociosos.
+## O que o script faz
 
-🚀 Requisitos
+```
+┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐
+│  Conecta ao      │────►│  Lista todos os  │────►│  Analisa         │
+│  cluster K8s     │     │  pods/containers │     │  requests/limits │
+│  (kubeconfig)    │     │  (all namespaces)│     │                  │
+└──────────────────┘     └──────────────────┘     └────────┬─────────┘
+                                                            │
+                                                            ▼
+                                                  ┌──────────────────┐
+                                                  │  Gera relatório  │
+                                                  │  com sugestões   │
+                                                  │  (tabela)        │
+                                                  └──────────────────┘
+```
 
-    Python 3.6+
+### Funcionalidades
 
-    Acesso a um cluster Kubernetes configurado no kubectl
+- Conecta ao cluster via `kubeconfig` local
+- Lista todos os pods em todos os namespaces
+- Extrai requests e limits de CPU e memória por container
+- Converte unidades Kubernetes (m, Mi, Gi) para valores legíveis
+- Identifica configurações problemáticas
+- Gera relatório formatado em tabela
 
-    Permissões para listar pods e métricas
+---
 
-📦 Instale as dependências:
+## Arquitetura
 
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Kubernetes Cluster                         │
+│                                                              │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
+│  │  Namespace A │  │  Namespace B │  │  Namespace C │      │
+│  │  • Pod 1     │  │  • Pod 3     │  │  • Pod 5     │      │
+│  │  • Pod 2     │  │  • Pod 4     │  │  • Pod 6     │      │
+│  └──────────────┘  └──────────────┘  └──────────────┘      │
+│                                                              │
+└──────────────────────────┬───────────────────────────────────┘
+                           │ Kubernetes API
+                           │ (list pods, get resources)
+                           ▼
+┌──────────────────────────────────────────────────────────────┐
+│  k8s_resource_report.py                                       │
+│                                                               │
+│  1. config.load_kube_config()                                 │
+│  2. v1.list_pod_for_all_namespaces()                          │
+│  3. Analisa container.resources.requests/limits               │
+│  4. Gera sugestões                                            │
+│  5. Imprime tabela formatada                                  │
+└──────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Como Usar
+
+### Pré-requisitos
+
+| Requisito | Descrição |
+|-----------|-----------|
+| Python | 3.6+ |
+| kubectl | Configurado e conectado ao cluster |
+| Permissões | Listar pods em todos os namespaces |
+
+### Instalação
+
+```bash
+# Clonar repositório
+git clone https://github.com/brunomacielsoeiro/k8s-resource-report.git
+cd k8s-resource-report
+
+# Instalar dependências
 pip install kubernetes tabulate
+```
 
-▶️ Como usar
+### Execução
 
-python3 k8s_resource_report.py
+```bash
+python k8s_resource_report.py
+```
 
-    O script conecta no cluster atual configurado com kubectl config current-context e imprime um relatório no terminal.
+> O script usa o contexto atual do kubectl (`kubectl config current-context`).
 
-✅ Exemplo de saída:
+---
 
-Namespace    CPU Usage    CPU Requests    Mem Usage    Mem Requests    Recommendations
----------    -----------  -------------   ----------   -------------   --------------------------
-default      120m         1000m           512Mi        2Gi             Ajustar CPU requests
-kube-system  80m          150m            256Mi        512Mi           OK
-dev          0m           500m            10Mi         1Gi             Recursos ociosos
+## Exemplo de Saída
 
-💡 Sugestões automáticas
+```
+╒══════════════════════════════╤═══════════╤═════════╤═════════╤═════════╤═════════╤═══════════════════════╕
+│ Pod                          │ Container │ CPU Req │ CPU Lim │ Mem Req │ Mem Lim │ Sugestão              │
+╞══════════════════════════════╪═══════════╪═════════╪═════════╪═════════╪═════════╪═══════════════════════╡
+│ default/api-server-7f8b9     │ api       │ 0.25    │ 0.50    │ 0.25Gi  │ 0.50Gi  │ ✅                    │
+├──────────────────────────────┼───────────┼─────────┼─────────┼─────────┼─────────┼───────────────────────┤
+│ default/worker-5c4d2         │ worker    │ 0.00    │ 0.00    │ 0.00Gi  │ 0.00Gi  │ ⚠️ Definir requests,  │
+│                              │           │         │         │         │         │ ⚠️ Definir limits     │
+├──────────────────────────────┼───────────┼─────────┼─────────┼─────────┼─────────┼───────────────────────┤
+│ kube-system/coredns-6d4b7    │ coredns   │ 0.10    │ 0.00    │ 0.07Gi  │ 0.17Gi  │ ⚠️ Definir limits     │
+╘══════════════════════════════╧═══════════╧═════════╧═════════╧═════════╧═════════╧═══════════════════════╛
+```
 
-O script analisa e sugere melhorias, como:
+---
 
-    Reduzir requests se o uso estiver consistentemente baixo.
+## Conceitos Kubernetes
 
-    Aumentar limits se estiverem sendo atingidos.
+### Requests vs Limits
 
-    Eliminar ou escalar down namespaces sem atividade.
+| Conceito | O que é | Impacto |
+|----------|---------|---------|
+| **Requests** | Mínimo garantido de recursos | Scheduler usa para alocar pod no node |
+| **Limits** | Máximo que o container pode usar | Se exceder, é throttled (CPU) ou killed (memória) |
 
-📁 Arquivo de saída
+### Exemplo de spec
 
-Você pode editar o script para salvar a saída como .csv, .md ou .html para integração com dashboards ou documentação.
-🛠️ To-do (contribuições bem-vindas!)
+```yaml
+resources:
+  requests:
+    cpu: "250m"        # 0.25 vCPU garantido
+    memory: "256Mi"    # 256 MB garantido
+  limits:
+    cpu: "500m"        # Máximo 0.5 vCPU
+    memory: "512Mi"    # Máximo 512 MB (OOM kill se exceder)
+```
 
-    Exportação para CSV/Markdown
+### Unidades Kubernetes
 
-    Geração de gráfico de uso
+| Unidade | Significado | Exemplo |
+|---------|-------------|---------|
+| `m` (milli) | Milésimos de vCPU | `250m` = 0.25 vCPU |
+| `Mi` (Mebibyte) | 1024² bytes | `256Mi` = 268 MB |
+| `Gi` (Gibibyte) | 1024³ bytes | `1Gi` = 1.07 GB |
+| Sem sufixo (CPU) | vCPUs inteiros | `1` = 1 vCPU |
 
-    Envio automático para Slack ou email
+### QoS Classes
 
-    Integração com Prometheus
+| Classe | Condição | Prioridade de eviction |
+|--------|----------|----------------------|
+| **Guaranteed** | requests == limits (CPU e memória) | Última a ser removida |
+| **Burstable** | requests < limits | Intermediária |
+| **BestEffort** | Sem requests nem limits | Primeira a ser removida |
+
+---
+
+## Boas Práticas de Recursos
+
+| Prática | Por quê |
+|---------|---------|
+| Sempre definir requests | Scheduler precisa para alocar |
+| Sempre definir limits | Previne que um pod consuma o node inteiro |
+| Requests ≤ Limits | Configuração válida |
+| Monitorar uso real | Ajustar requests/limits com base em dados |
+| Usar VPA (Vertical Pod Autoscaler) | Ajuste automático baseado em uso |
+| Não usar BestEffort em produção | Será o primeiro a ser removido |
+
+### Dimensionamento recomendado
+
+```
+Request = P95 do uso real (garante o necessário)
+Limit = 2x Request (permite burst sem desperdiçar)
+
+Exemplo:
+  Uso real P95: CPU 100m, Memória 200Mi
+  Request:      CPU 100m, Memória 200Mi
+  Limit:        CPU 200m, Memória 400Mi
+```
+
+---
+
+## Estrutura do Projeto
+
+```
+k8s-resource-report/
+├── README.md                    ← Este arquivo
+└── k8s_resource_report.py       ← Script de análise
+```
+
+---
+
+## Conexão com outros projetos
+
+| Projeto | Relação |
+|---------|---------|
+| `observabilidade-infra` | Métricas de uso real (Prometheus) |
+| `containers-docker-fundamentos` | Containers são a base do K8s |
+| `networking-cloud-fundamentos` | Pods precisam de rede (VPC, CNI) |
+| `fundamentos-devops` | K8s é parte do ciclo DevOps |
+
+---
+
+## Referências
+
+- [Kubernetes Resource Management](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)
+- [Quality of Service (QoS)](https://kubernetes.io/docs/tasks/configure-pod-container/quality-service-pod/)
+- [Vertical Pod Autoscaler](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler)
+- [Python Kubernetes Client](https://github.com/kubernetes-client/python)
+
+---
+
+## 📄 Licença
+
+MIT License
